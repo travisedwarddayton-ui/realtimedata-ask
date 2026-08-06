@@ -49,6 +49,12 @@ work rather than their project. A question that names one of our own terms, such
 as a specification, a gate, a graph, a requirement, coherence or grounding, and
 does not describe the visitor's own system, is practice.
 
+Asking what we can do for them is still asking about us. "What can an agent
+actually do for us", "could this work for our team", "can you help with X" are
+practice: they name no system of their own, they ask about our capability. It
+becomes requirements only once they describe what they have or what they want
+built.
+
 Return "requirements" when the message describes something the visitor wants
 built, or answers a question they were asked about their own system. Their data,
 their users, their constraints, their outcomes are all requirements.

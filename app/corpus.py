@@ -51,8 +51,29 @@ class Chunk:
         return f"{page}#{self.heading}" if self.heading else page
 
 
+def _stem(w: str) -> str:
+    """Fold the plural away. Nothing more ambitious than that.
+
+    Without this, a query and the chunk that answers it miss each other on a
+    single letter. "agent run procedure" scored 1 matched term against "Agents
+    that carry the procedure": "procedure" hit, "agents" did not equal "agent",
+    and the coverage gate needed 2, so the retriever returned nothing and the
+    visitor was told the published site does not cover it. It does cover it.
+
+    Deliberately not a real stemmer. It runs over both the index and the query,
+    so the only property that matters is that it is the same function on both
+    sides; correctness as linguistics is not the bar, and an aggressive stemmer
+    would collide unrelated words in a corpus this small.
+    """
+    if len(w) > 4 and w.endswith("ies"):
+        return w[:-3] + "y"
+    if len(w) > 3 and w.endswith("s") and not w.endswith(("ss", "us", "is")):
+        return w[:-1]
+    return w
+
+
 def _tokens(s: str) -> List[str]:
-    return _WORD.findall(s.lower())
+    return [_stem(w) for w in _WORD.findall(s.lower())]
 
 
 def build_chunks(site_dir: str = SITE_DIR, pages: Iterable[str] = SITE_PAGES) -> List[Chunk]:
