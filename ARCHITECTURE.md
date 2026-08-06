@@ -20,6 +20,44 @@ Confirmed with Travis on 2026-08-06 before any code was written:
   to the lakehouse.
 - **Exposure**: build and prove it, then confirm before anything goes public.
 
+## Went public 2026-08-06 23:1x
+
+Travis confirmed exposure, so the whole path is live:
+
+| piece | state |
+|---|---|
+| `vllm-chat` qwen3-30b :8000 | enabled at boot, `wait-for-vram.sh` guard added |
+| `realtimedata-ask` :8145 | unit installed, enabled at boot |
+| `cloudflared-realtimedata-ask` | tunnel `f8e23089`, enabled at boot |
+| `ask.realtimedata.ai` | proxied CNAME to the tunnel |
+| `realtimedata.ai` | deployed to Firebase `realtimedata-ai` |
+
+Verified from the public internet, not just loopback: session created over
+HTTPS, `/ask` streamed a real THOUGHT / ACTION / OBSERVE trace with slots
+recorded, and CORS answered 200 for `https://realtimedata.ai` while rejecting an
+unlisted origin with 400.
+
+Two things worth knowing about the shape of this:
+
+**The tunnel token is not in the unit file.** The other three cloudflared units
+on this box carry the token inline in `ExecStart`, which puts a working
+credential in a 0644 unit and in `systemctl show` output for any local user.
+This one reads it from a 0600 root-owned `EnvironmentFile`. Same run pattern,
+`--protocol http2` like the others (QUIC fails on this box and leaves the tunnel
+registered but serving nothing).
+
+**vLLM lost a boot race and that is what had the model down.** On the 2026-08-06
+reboot it started at 22:25:45 and sized its KV cache at 22:26:16 while something
+else still held ~18 GB of VRAM, dying with `2.25 GiB KV cache is needed, which is
+larger than the available KV cache memory (1.66 GiB)`. The card was fully free 15
+seconds later. Nothing was misconfigured, it simply asked too early. The unit is
+deliberately `Restart=no` because the gpu-swap service kills it when it needs the
+card, so auto-restart would fight that; instead `ExecStartPre=wait-for-vram.sh`
+waits for 20 GB free and exits 0 on timeout, so an occupied card behaves exactly
+as before. Without this the box reboots with the question box dead, and the
+failure is silent: the API degrades to the human handoff by design rather than
+erroring, so nothing looks broken.
+
 ## Shape
 
 ```
