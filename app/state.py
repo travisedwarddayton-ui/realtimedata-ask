@@ -69,6 +69,8 @@ class SessionState:
     user_agent: str = ""
     turns: List[Turn] = field(default_factory=list)
     requirements: Dict[str, Requirement] = field(default_factory=dict)  # keyed by slot
+    deferred: List[str] = field(default_factory=list)   # asked, they could not answer
+    offered: Dict[str, int] = field(default_factory=dict)  # times each slot was put to them
     project_summary: str = ""
     email: str = ""
     consent: bool = False
