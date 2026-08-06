@@ -27,6 +27,7 @@ from langgraph.graph import StateGraph, END
 
 from .capture import extract
 from .config import settings
+from .intent import PRACTICE, REQUIREMENTS, classify as classify_intent
 from .llm import LLMUnavailable, stream as llm_stream
 from .prompts import system_prompt
 from .react_parser import ReActStreamParser
@@ -73,6 +74,7 @@ class GraphState(TypedDict, total=False):
     streamed: bool                  # reply text already went to the browser
     trace: List[TraceStep]
     failed: bool
+    intent: str                     # requirements | practice, decided in classify
 
 
 # --------------------------------------------------------------------------- #
@@ -82,6 +84,16 @@ async def ingest(state: GraphState) -> GraphState:
     return {"scratch": [], "step": 0, "trace": [], "pending_tool": None,
             "called": [], "force_final": False, "failed": False,
             "streamed": False, "reply": ""}
+
+
+async def classify(state: GraphState) -> GraphState:
+    """Decide whether this turn is interview input or a question about us."""
+    session: SessionState = state["session"]
+    last = next((t.text for t in reversed(session.turns) if t.role == "visitor"), "")
+    intent = await classify_intent(session, last)
+    if intent == PRACTICE:
+        log.info("turn classified as practice question, skipping capture")
+    return {"intent": intent}
 
 
 async def capture(state: GraphState) -> GraphState:
@@ -140,6 +152,21 @@ def _messages(state: GraphState) -> List[Dict[str, str]]:
     # This turn's ReAct scratchpad rides as an assistant/user alternation so the
     # model sees its own actions and the observations that came back.
     msgs.extend(state.get("scratch", []))
+    if state.get("intent") == PRACTICE:
+        # They asked about the practice, so answer it. Grounding is not optional:
+        # capability_lookup only returns text already published on the site, which
+        # is what keeps the answer honest and keeps client work out of it.
+        msgs.append({
+            "role": "user",
+            "content": ("That was a question about Realtime Data itself, not a "
+                        "description of something to build. Answer it. Call "
+                        "capability_lookup first and say only what comes back, "
+                        "citing where on the site it came from. If it returns "
+                        "nothing, say plainly that the published site does not "
+                        "cover it and offer to put the question to a person. Do "
+                        "not record requirements from this turn, and do not ask "
+                        "your next interview question until you have answered."),
+        })
     if state.get("force_final") or state.get("step", 0) >= settings.max_react_steps:
         msgs.append({
             "role": "user",
@@ -275,6 +302,12 @@ async def act(state: GraphState) -> GraphState:
                     "content": f"OBSERVATION: {clean(result.for_model)}"})
     if tool == "record_requirement":
         await emitter.emit("coverage", data=session.coverage())
+    # On a practice turn the lookup IS the work. Left to itself the model treats
+    # the observation as context and goes back to interviewing, which is how the
+    # visitor's question got answered with a question about their data volume.
+    if state.get("intent") == PRACTICE and tool == "capability_lookup":
+        return {"scratch": scratch, "trace": trace, "pending_tool": None,
+                "called": called, "force_final": True}
     return {"scratch": scratch, "trace": trace, "pending_tool": None,
             "called": called}
 
@@ -308,6 +341,10 @@ async def persist(state: GraphState) -> GraphState:
     return {}
 
 
+def _route_intent(state: GraphState) -> str:
+    return "reason" if state.get("intent") == PRACTICE else "capture"
+
+
 def _route(state: GraphState) -> str:
     if state.get("failed"):
         return "respond"
@@ -319,6 +356,7 @@ def _route(state: GraphState) -> str:
 def build_graph():
     g = StateGraph(GraphState)
     g.add_node("ingest", ingest)
+    g.add_node("classify", classify)
     g.add_node("capture", capture)
     g.add_node("reason", reason)
     g.add_node("act", act)
@@ -326,7 +364,11 @@ def build_graph():
     g.add_node("persist", persist)
 
     g.set_entry_point("ingest")
-    g.add_edge("ingest", "capture")
+    g.add_edge("ingest", "classify")
+    # A practice question skips extraction entirely rather than being mined for
+    # requirements it does not contain.
+    g.add_conditional_edges("classify", _route_intent,
+                            {"capture": "capture", "reason": "reason"})
     g.add_edge("capture", "reason")
     g.add_conditional_edges("reason", _route, {"act": "act", "respond": "respond"})
     g.add_edge("act", "reason")
