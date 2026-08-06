@@ -1,0 +1,33 @@
+[Unit]
+Description=realtimedata.ai requirements assistant (ReAct interview over local Qwen)
+Documentation=file:/mnt/projects/dev/realtimedata-ask/ARCHITECTURE.md
+After=network-online.target vllm-chat.service
+Wants=network-online.target
+# The service starts and answers /healthz without the model; it degrades to the
+# human handoff instead of failing, so vllm is a Want and not a Requires.
+
+[Service]
+Type=simple
+User=deathstar
+WorkingDirectory=/mnt/projects/dev/realtimedata-ask
+EnvironmentFile=/home/deathstar/.config/realtimedata-ask/env
+ExecStart=/mnt/projects/dev/realtimedata-ask/.venv/bin/uvicorn app.main:app \
+  --host 127.0.0.1 --port 8145 --log-level info --timeout-keep-alive 90
+Restart=always
+RestartSec=5
+
+# Bound to loopback: only cloudflared reaches it, never the LAN.
+# Least privilege beyond that.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/mnt/projects/Deathstar-Lakehouse/lance/RealtimeData
+ReadOnlyPaths=/mnt/projects/dev/realtimedata-site/public
+
+# One 4090 is the capacity behind this. Keep the box alive if traffic spikes.
+MemoryMax=3G
+CPUWeight=60
+
+[Install]
+WantedBy=multi-user.target
