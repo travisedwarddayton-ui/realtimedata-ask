@@ -63,3 +63,49 @@ def send_brief(to_addr: str, brief_md: str) -> Tuple[bool, str]:
     except Exception as e:
         log.warning("brief send failed: %s", type(e).__name__)
         return False, f"failed:{type(e).__name__}"
+
+
+def send_contact(name: str, email: str, organisation: str, message: str,
+                 source: str, reference: str) -> Tuple[bool, str]:
+    """Puts one enquiry in front of a person. The lead is stored either way, so a
+    dead mail path costs visibility, never the lead itself."""
+    if not settings.email_enabled:
+        return False, "disabled"
+    if not valid_email(email):
+        return False, "invalid_address"
+
+    body = clean(
+        "A new enquiry came in from the site.\n\n"
+        f"Name: {name or 'not given'}\n"
+        f"Email: {email}\n"
+        f"Organisation: {organisation or 'not given'}\n"
+        f"Page: {source}\n"
+        f"Reference: {reference}\n\n"
+        "What they wrote:\n\n"
+        f"{message}\n\n"
+        "Reply to this email and the answer goes straight back to them.\n",
+        EMAIL_LEVEL,
+    )
+
+    msg = EmailMessage()
+    msg["Subject"] = f"Enquiry from {name or email}"
+    msg["From"] = settings.mail_from
+    msg["To"] = settings.studio_email
+    msg["Reply-To"] = email.strip()
+    msg.set_content(body)
+
+    try:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20) as s:
+            s.ehlo()
+            try:
+                s.starttls()
+                s.ehlo()
+            except smtplib.SMTPException:
+                pass                      # Bridge on loopback may not offer STARTTLS
+            if settings.smtp_user:
+                s.login(settings.smtp_user, settings.smtp_pass)
+            s.send_message(msg)
+        return True, "sent"
+    except Exception as e:
+        log.warning("contact send failed: %s", type(e).__name__)
+        return False, f"failed:{type(e).__name__}"

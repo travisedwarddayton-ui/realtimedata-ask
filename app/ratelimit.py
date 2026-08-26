@@ -53,6 +53,7 @@ class SlidingWindow:
 
 turns = SlidingWindow(settings.rate_turns_per_window, settings.rate_window_s)
 sessions = SlidingWindow(settings.rate_sessions_per_window, settings.rate_window_s)
+contacts = SlidingWindow(settings.rate_contacts_per_window, settings.rate_window_s)
 generation_slots = asyncio.Semaphore(settings.max_concurrent_generations)
 
 

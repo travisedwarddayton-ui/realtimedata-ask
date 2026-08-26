@@ -45,6 +45,7 @@ class Settings:
     rate_turns_per_window: int = _int("ASK_RATE_TURNS", 25)
     rate_window_s: int = _int("ASK_RATE_WINDOW_S", 600)
     rate_sessions_per_window: int = _int("ASK_RATE_SESSIONS", 5)
+    rate_contacts_per_window: int = _int("ASK_RATE_CONTACTS", 5)
     max_concurrent_generations: int = _int("ASK_MAX_CONCURRENCY", 4)
     queue_wait_s: int = _int("ASK_QUEUE_WAIT_S", 20)
 

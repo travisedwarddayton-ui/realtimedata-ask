@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from typing import AsyncIterator, Optional
 
 from fastapi import FastAPI, Request, Response
@@ -26,7 +27,7 @@ from .brief import build_brief
 from .config import settings
 from .corpus import reload_corpus, retriever
 from .llm import healthy as llm_healthy
-from .mailer import send_brief, valid_email
+from .mailer import send_brief, send_contact, valid_email
 from .prompts import OPENER
 from .react_graph import Emitter, run_turn
 from .voice import clean
@@ -82,6 +83,18 @@ class BriefBody(BaseModel):
     session_id: str = Field(min_length=8, max_length=64)
     email: Optional[str] = None
     consent: bool = False
+
+
+class ContactBody(BaseModel):
+    """The contact form. Everything except the email and the message is optional,
+    because a lead that will not fit the form is still a lead."""
+    email: str = Field(min_length=3, max_length=254)
+    message: str = Field(min_length=1, max_length=4000)
+    name: str = Field(default="", max_length=120)
+    organisation: str = Field(default="", max_length=160)
+    source: str = Field(default="homepage", max_length=64)
+    session_id: str = Field(default="", max_length=64)
+    website: str = Field(default="", max_length=200)   # honeypot, see below
 
 
 # --------------------------------------------------------------------------- #
@@ -224,6 +237,53 @@ async def brief(body: BriefBody):
         "coverage": session.coverage(),
         "email_status": status,
     }
+
+
+@app.post("/contact")
+async def contact(body: ContactBody, request: Request):
+    """Captures one enquiry. The write to the lakehouse is what makes it a lead;
+    the email is only how the studio finds out about it quickly."""
+    ip = client_ip(request)
+    fp = ratelimit.fingerprint(ip)
+
+    # A person never sees the honeypot field, so anything in it is a bot. It gets
+    # the same answer a person gets, and nothing is stored.
+    if body.website.strip():
+        log.info("contact honeypot tripped fp=%s", fp[:8])
+        return {"ok": True, "reference": "", "email_status": "not_requested"}
+
+    addr = body.email.strip()[:254]
+    if not valid_email(addr):
+        return JSONResponse({"error": "invalid_email"}, status_code=400)
+
+    message = body.message.strip()[:4000]
+    if not message:
+        return JSONResponse({"error": "empty_message"}, status_code=400)
+
+    ok, retry = ratelimit.contacts.check(fp)
+    if not ok:
+        return JSONResponse({"error": "rate_limited", "retry_after": retry},
+                            status_code=429, headers={"Retry-After": str(retry)})
+
+    name = body.name.strip()[:120]
+    org = body.organisation.strip()[:160]
+    reference = store.contact_key(addr, org, message)[:8]
+
+    sent, status = await asyncio.to_thread(
+        send_contact, name, addr, org, message, body.source, reference)
+
+    try:
+        await asyncio.to_thread(
+            store.save_contact, name, addr, org, message, body.source,
+            body.session_id.strip(), fp, request.headers.get("user-agent", ""),
+            status, time.time() if sent else None)
+    except Exception as e:                       # a broken store must not eat a lead
+        log.error("contact not persisted: %s: %s", type(e).__name__, e)
+        return JSONResponse({"error": "not_stored", "email_status": status},
+                            status_code=503)
+
+    log.info("contact stored ref=%s org=%s email_status=%s", reference, bool(org), status)
+    return {"ok": True, "reference": reference, "email_status": status}
 
 
 @app.get("/")

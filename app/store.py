@@ -12,6 +12,7 @@ module in hand.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -35,6 +36,7 @@ SESSIONS = "ask_sessions"
 TURNS = "ask_turns"
 REQUIREMENTS = "ask_requirements"
 LEADS = "ask_leads"
+CONTACTS = "ask_contacts"
 
 SCHEMAS = {
     SESSIONS: pa.schema([
@@ -89,9 +91,26 @@ SCHEMAS = {
         ("sent_at", pa.float64()),
         ("send_status", pa.string()),
     ]),
+    CONTACTS: pa.schema([
+        ("key", pa.string()),
+        ("created", pa.float64()),
+        ("created_iso", pa.string()),
+        ("name", pa.string()),
+        ("email", pa.string()),
+        ("organisation", pa.string()),
+        ("message", pa.string()),
+        ("source", pa.string()),          # the page the enquiry was written on
+        ("session_id", pa.string()),      # the interview it came from, when there was one
+        ("ip_hash", pa.string()),
+        ("user_agent", pa.string()),
+        ("status", pa.string()),          # new, or answered once the studio has replied
+        ("send_status", pa.string()),     # sent, disabled, or failed:Reason
+        ("sent_at", pa.float64()),
+    ]),
 }
 
-KEYS = {SESSIONS: "session_id", TURNS: "key", REQUIREMENTS: "key", LEADS: "session_id"}
+KEYS = {SESSIONS: "session_id", TURNS: "key", REQUIREMENTS: "key", LEADS: "session_id",
+        CONTACTS: "key"}
 
 
 def _iso(ts: float) -> str:
@@ -234,3 +253,38 @@ def save_lead(session: SessionState, brief_md: str, send_status: str = "pending"
         "sent_at": sent_at or 0.0,
         "send_status": send_status,
     }])
+
+
+def contact_key(email: str, organisation: str, message: str) -> str:
+    """The key is the enquiry itself, so a double click or a retried request
+    converges on one row instead of writing the same person twice."""
+    raw = f"{email.strip().lower()}|{organisation.strip().lower()}|{message.strip()}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:32]
+
+
+def save_contact(name: str, email: str, organisation: str, message: str,
+                 source: str, session_id: str, ip_hash: str, user_agent: str,
+                 send_status: str = "pending", sent_at: Optional[float] = None) -> str:
+    """One enquiry from the contact form. Returns the key, which is also the
+    reference the visitor is shown, so a lead can be found from what they saw."""
+    key = contact_key(email, organisation, message)
+    if not settings.persist_enabled:
+        return key
+    now = time.time()
+    _upsert(CONTACTS, [{
+        "key": key,
+        "created": now,
+        "created_iso": _iso(now),
+        "name": name.strip(),
+        "email": email.strip(),
+        "organisation": organisation.strip(),
+        "message": message.strip(),
+        "source": source,
+        "session_id": session_id or "",
+        "ip_hash": ip_hash,
+        "user_agent": user_agent[:300],
+        "status": "new",
+        "send_status": send_status,
+        "sent_at": sent_at or 0.0,
+    }])
+    return key
