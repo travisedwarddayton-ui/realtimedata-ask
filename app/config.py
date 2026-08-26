@@ -18,6 +18,21 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+def _secret(name: str, file_name: str) -> str:
+    """A secret given directly, or read from the file the env points at."""
+    direct = os.getenv(name, "")
+    if direct:
+        return direct
+    path = os.getenv(file_name, "")
+    if not path:
+        return ""
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
 @dataclass(frozen=True)
 class Settings:
     # ---- upstream model (local vLLM, OpenAI-compatible) ----
@@ -59,7 +74,9 @@ class Settings:
     smtp_host: str = os.getenv("ASK_SMTP_HOST", "127.0.0.1")
     smtp_port: int = _int("ASK_SMTP_PORT", 1025)
     smtp_user: str = os.getenv("ASK_SMTP_USER", "")
-    smtp_pass: str = os.getenv("ASK_SMTP_PASS", "")
+    # The Bridge password already lives in one file on this box. Pointing at it
+    # beats copying a secret into a second file that then drifts.
+    smtp_pass: str = field(default_factory=lambda: _secret("ASK_SMTP_PASS", "ASK_SMTP_PASS_FILE"))
     mail_from: str = os.getenv("ASK_MAIL_FROM", "travis.dayton@realtimedata.ai")
     mail_bcc: str = os.getenv("ASK_MAIL_BCC", "travis.dayton@realtimedata.ai")
     email_enabled: bool = os.getenv("ASK_EMAIL", "0") == "1"
