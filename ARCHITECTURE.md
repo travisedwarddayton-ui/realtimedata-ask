@@ -185,10 +185,43 @@ cd /mnt/projects/Deathstar-Lakehouse
 written deliberately for core slots that were never reached, so a row count is
 not an answer count. Filter `status='confirmed'`.
 
+`ask_contacts` is the contact form on the homepage. Before it existed the whole
+site ended in a `mailto:`, which leaves no record of anyone who wrote, and
+`ask_leads` only ever fills when a visitor finishes the interview and asks for
+the brief, which nobody had done. The key is the enquiry itself,
+sha256(email|organisation|message) truncated to 32, so a double click converges
+on one row, and the first 8 characters are the reference the visitor is shown.
+
+    .venv/bin/python scripts/leads.py            # the last 20, newest first
+    .venv/bin/python scripts/leads.py --ref 02c1 # one of them in full
+
+## Contact capture
+
+`POST /contact` takes name, email, organisation and message, writes the row, and
+best effort emails the studio. The order matters: the lakehouse write is what
+makes it a lead, the email is only how the studio hears about it quickly. A
+store that fails answers 503 rather than a cheerful 200, because a lead that was
+never written is a lead that was lost. Bots are absorbed by a honeypot field
+that a person never sees, and by the same per fingerprint sliding window the
+interview uses.
+
+Mail goes through the local Proton Bridge, logged in as the account and sending
+as the custom domain address. The password is not copied into the service env:
+`ASK_SMTP_PASS_FILE` points at the one file on the box that already holds it.
+
+Proton rewrites `Reply-To` to the sending address on the way out, verified on
+this account, so hitting reply on a notification answers the studio and not the
+visitor. The visitor address is therefore in the subject line and in the closing
+line of the body, and the body says plainly what reply does.
+
+Inbound to `travis.dayton@realtimedata.ai` is Sieve routed to
+`Folders/RealTimeData`, not INBOX, so a notification is not in the inbox and was
+not lost.
+
 ## Running it
 
 ```
-.venv/bin/python -m pytest -q                       # 119 tests
+.venv/bin/python -m pytest -q                       # 129 tests
 bash scripts/make_env.sh                            # one time, generates the salt
 sudo systemd-run --unit=realtimedata-ask --uid=deathstar \
   --working-directory=/mnt/projects/dev/realtimedata-ask \

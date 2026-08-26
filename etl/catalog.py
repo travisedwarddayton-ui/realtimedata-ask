@@ -19,7 +19,7 @@ import lancedb
 import pyarrow as pa
 
 from app.config import settings
-from app.store import SCHEMAS, ensure_tables
+from app.store import KEYS, SCHEMAS, ensure_tables
 
 CATALOG = "re_catalog"
 CATALOG_COLUMNS = "re_catalog_columns"
@@ -69,6 +69,20 @@ MODEL = {
                     "failed:<ExceptionName>. sent_at is 0.0 when the send did not happen. "
                     "consent must be true for a row to exist."),
     },
+    "ask_contacts": {
+        "layer": "1-fact",
+        "grain": "one row per enquiry written into the contact form, key = the enquiry itself",
+        "role": "Inbound demand. Someone who wrote to the studio without ever running the interview.",
+        "answers": "Who asked for work, from which page, in their own words, and whether the studio was told.",
+        "status": "built",
+        "gotchas": ("The key is sha256(email|organisation|message) truncated to 32, so a "
+                    "double click converges on one row rather than writing the person twice, "
+                    "and the first 8 chars are the reference the visitor was shown. "
+                    "send_status is sent, disabled, invalid_address or failed:<ExceptionName>: "
+                    "disabled means the row is the only record, so read this table rather than "
+                    "an inbox. status is new until someone marks it answered. "
+                    "session_id is empty unless the enquiry came out of an interview."),
+    },
 }
 
 DIMENSION_NOTE = (
@@ -87,17 +101,14 @@ COLUMN_NOTES = {
     ("ask_sessions", "coverage_detail"): ("JSON per dimension: confirmed, proposed, "
                                           "missing, open, deep, core_total, pct."),
     ("ask_turns", "seq"): "0 based within the session. Visitor and assistant share the sequence.",
-}
-
-KEYS = {
-    "ask_sessions": "session_id",
-    "ask_turns": "key",
-    "ask_requirements": "key",
-    "ask_leads": "session_id",
+    ("ask_contacts", "key"): ("sha256(email|organisation|message) truncated to 32. The first "
+                              "8 chars are the reference the visitor was shown."),
+    ("ask_contacts", "status"): "new until someone marks it answered.",
 }
 
 FKS = {
     ("ask_turns", "session_id"): "ask_sessions.session_id",
+    ("ask_contacts", "session_id"): "ask_sessions.session_id, empty when the enquiry came straight off the page",
     ("ask_requirements", "session_id"): "ask_sessions.session_id",
     ("ask_leads", "session_id"): "ask_sessions.session_id",
 }
