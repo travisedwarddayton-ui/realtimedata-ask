@@ -83,12 +83,16 @@ def send_contact(name: str, email: str, organisation: str, message: str,
         f"Reference: {reference}\n\n"
         "What they wrote:\n\n"
         f"{message}\n\n"
-        "Reply to this email and the answer goes straight back to them.\n",
+        f"Write back to {email}. Proton rewrites the reply address on the way out, "
+        "so replying to this message reaches you and not them.\n",
         EMAIL_LEVEL,
     )
 
     msg = EmailMessage()
-    msg["Subject"] = f"Enquiry from {name or email}"
+    # Reply-To is set for the day this leaves Proton, which rewrites it today.
+    # The address is in the subject and the body as well, so the lead is never
+    # one header away from being lost.
+    msg["Subject"] = f"Enquiry from {name or email} <{email.strip()}>"
     msg["From"] = settings.mail_from
     msg["To"] = settings.studio_email
     msg["Reply-To"] = email.strip()
